@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CrossDoc</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="container">
+    <div class="layout">
+      <div class="card">
+        <div class="card-body">
+          <h1 class="title">CrossDoc</h1>
+          <p class="muted">Upload 2 PDFs and ask 1 comparison question.</p>
+
+          <form id="compare-form" class="form-grid">
+            <div class="field">
+              <label for="question">Question</label>
+              <textarea
+                id="question"
+                name="question"
+                class="textarea"
+                required
+                placeholder="What are the requirements for X in each document?"
+              ></textarea>
+            </div>
+
+            <div class="form-row">
+              <div class="field">
+                <label for="file1">Document 1</label>
+                <input id="file1" type="file" name="file1" accept=".pdf" class="input" required>
+              </div>
+
+              <div class="field">
+                <label for="file2">Document 2</label>
+                <input id="file2" type="file" name="file2" accept=".pdf" class="input" required>
+              </div>
+            </div>
+
+            <div>
+              <button id="submit-btn" type="submit" class="button">Compare</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div id="response-area" class="hidden">
+        <div class="card">
+          <div class="card-body">
+            <h2>Result</h2>
+            <div style="margin-bottom: 16px;">
+              <div class="muted small">Question</div>
+              <div id="question-value" class="strong"></div>
+            </div>
+            <div>
+              <div class="muted small">Answer</div>
+              <div id="answer-value" class="answer-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 24px;">
+          <div class="card-body">
+            <h2>Document 1 Context</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Page</th>
+                    <th>Score</th>
+                    <th>Chunk</th>
+                  </tr>
+                </thead>
+                <tbody id="doc1-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 24px;">
+          <div class="card-body">
+            <h2>Document 2 Context</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Page</th>
+                    <th>Score</th>
+                    <th>Chunk</th>
+                  </tr>
+                </thead>
+                <tbody id="doc2-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="error-area" class="error hidden"></div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("compare-form");
+    const submitBtn = document.getElementById("submit-btn");
+    const responseArea = document.getElementById("response-area");
+    const errorArea = document.getElementById("error-area");
+    const questionValue = document.getElementById("question-value");
+    const answerValue = document.getElementById("answer-value");
+    const doc1TableBody = document.getElementById("doc1-table-body");
+    const doc2TableBody = document.getElementById("doc2-table-body");
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function renderRows(items) {
+      if (!items || items.length === 0) {
+        return '<tr><td colspan="3" class="text-muted">No matching context above the threshold.</td></tr>';
+      }
+
+      return items.map((item) => `
+        <tr>
+          <td>${escapeHtml(item.page_number)}</td>
+          <td>${typeof item.score === "number" ? item.score.toFixed(3) : ""}</td>
+          <td class="chunk-cell">
+            <div><strong>${escapeHtml(item.source_file)}</strong></div>
+            <div class="text-muted small mb-2">${escapeHtml(item.chunk_id)}</div>
+            <div>${escapeHtml(item.sentence_chunk)}</div>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const formData = new FormData(form);
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Running...";
+      responseArea.classList.add("hidden");
+      errorArea.classList.add("hidden");
+      errorArea.textContent = "";
+
+      try {
+        const response = await fetch("/compare", {
+          method: "POST",
+          body: formData
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          errorArea.textContent = data.detail || JSON.stringify(data, null, 2);
+          errorArea.classList.remove("hidden");
+          return;
+        }
+
+        questionValue.textContent = data.question || "";
+        answerValue.textContent = data.answer || "";
+        doc1TableBody.innerHTML = renderRows(data.context?.doc1 || []);
+        doc2TableBody.innerHTML = renderRows(data.context?.doc2 || []);
+        responseArea.classList.remove("hidden");
+      } catch (error) {
+        errorArea.textContent = String(error);
+        errorArea.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Compare";
+      }
+    });
+  </script>
+</body>
+</html>
